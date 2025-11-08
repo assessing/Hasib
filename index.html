@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Join with 0.08 SOL (Devnet)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body {
+      background-color: #1e1e1e; /* dark gray background */
+      font-family: Arial, sans-serif;
+      color: #eee;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+
+    .card {
+      background-color: #2a2a2a;
+      border-radius: 12px;
+      padding: 30px 40px;
+      box-shadow: 0 0 20px rgba(0, 0, 0, 0.4);
+      width: 100%;
+      max-width: 420px;
+    }
+
+    h2 {
+      text-align: center;
+      color: #fff;
+      margin-bottom: 25px;
+      font-weight: 600;
+    }
+
+    label {
+      display: block;
+      margin: 10px 0 4px;
+      font-size: 0.95em;
+    }
+
+    input {
+      width: 100%;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #444;
+      background-color: #3a3a3a;
+      color: #fff;
+      font-size: 0.95em;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: #00ffa2;
+      box-shadow: 0 0 5px #00ffa2;
+    }
+
+    button {
+      width: 100%;
+      padding: 10px;
+      border: none;
+      border-radius: 6px;
+      font-size: 1em;
+      margin-top: 12px;
+      cursor: pointer;
+      transition: 0.3s;
+    }
+
+    #connectBtn {
+      background-color: #00bcd4;
+      color: #fff;
+    }
+
+    #connectBtn:hover {
+      background-color: #0097a7;
+    }
+
+    #payBtn {
+      background-color: #00ffa2;
+      color: #111;
+    }
+
+    #payBtn:hover {
+      background-color: #00c978;
+    }
+
+    #status {
+      margin-top: 18px;
+      font-size: 0.9em;
+      white-space: pre-wrap;
+      color: #ccc;
+    }
+
+    .small {
+      text-align: center;
+      font-size: 0.85em;
+      color: #aaa;
+      margin-top: 15px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Join by Paying 0.08 SOL</h2>
+
+    <label>Name</label>
+    <input id="name" placeholder="e.g. John Smith">
+
+    <label>Email</label>
+    <input id="email" placeholder="example@mail.com">
+
+    <label>Wallet Address</label>
+    <input id="wallet address" placeholder="">
+
+    <button id="connectBtn">Connect Phantom Wallet</button>
+    <button id="payBtn" disabled>Pay 0.08 SOL & Register</button>
+
+    <div id="status"></div>
+
+    <div class="small">
+      This version runs on Solana.
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/@solana/web3.js@1.73.0/lib/index.iife.js"></script>
+  <script>
+    const { Connection, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL, clusterApiUrl } = solanaWeb3;
+    const connection = new Connection(clusterApiUrl("devnet"), "confirmed");
+    const RECEIVER_PUBKEY = "F1Af3wPQzdd7vkbehFCLGGZVWCYV3QFkVda6hVLTXzK9";
+
+    let provider = null;
+    let publicKey = null;
+    const statusEl = document.getElementById("status");
+
+    document.getElementById("connectBtn").onclick = async () => {
+      try {
+        if (window.solana && window.solana.isPhantom) {
+          provider = window.solana;
+          const resp = await provider.connect();
+          publicKey = resp.publicKey.toString();
+          statusEl.innerText = "✅ Connected: " + publicKey;
+          document.getElementById("payBtn").disabled = false;
+        } else {
+          statusEl.innerText = "⚠️ Please install Phantom Wallet extension.";
+        }
+      } catch (err) {
+        statusEl.innerText = "❌ Connection error: " + err.message;
+      }
+    };
+
+    document.getElementById("payBtn").onclick = async () => {
+      const name = document.getElementById("name").value.trim();
+      const email = document.getElementById("email").value.trim();
+      const phone = document.getElementById("wallet address").value.trim();
+      if (!name || !email) {
+        alert("Please enter your name and email.");
+        return;
+      }
+      statusEl.innerText = "⏳ Building transaction...";
+
+      try {
+        const fromPubkey = new PublicKey(publicKey);
+        const toPubkey = new PublicKey(RECEIVER_PUBKEY);
+        const tx = new Transaction().add(
+          SystemProgram.transfer({
+            fromPubkey,
+            toPubkey,
+            lamports: 0.08 * LAMPORTS_PER_SOL
+          })
+        );
+        tx.feePayer = fromPubkey;
+        tx.recentBlockhash = (await connection.getLatestBlockhash()).blockhash;
+
+        const signed = await provider.signTransaction(tx);
+        const raw = signed.serialize();
+        const sig = await connection.sendRawTransaction(raw);
+
+        statusEl.innerText = "📤 Transaction sent...\nSignature: " + sig;
+        await connection.confirmTransaction(sig, "confirmed");
+
+        const res = await fetch("/api/verify-payment", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            signature: sig,
+            userInfo: { name, email, phone }
+          })
+        });
+        const j = await res.json();
+        if (j.success) {
+          statusEl.innerText = "✅ Registration successful!\nTransaction: " + sig;
+        } else {
+          statusEl.innerText = "⚠️ Registration failed: " + (j.error || JSON.stringify(j));
+        }
+      } catch (err) {
+        statusEl.innerText = "❌ Error: " + err.message;
+      }
+    };
+  </script>
+</body>
+</html>
